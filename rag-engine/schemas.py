@@ -64,6 +64,10 @@ class AskRequest(BaseModel):
             "(chunk metadata 'document'). Ignored when document_id is set."
         ),
     )
+    cross_document: bool = Field(
+        default=False,
+        description="Search across all documents the user can access.",
+    )
 
     @field_validator("question")
     @classmethod
