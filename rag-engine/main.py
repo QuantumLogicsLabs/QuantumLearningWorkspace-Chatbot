@@ -769,6 +769,158 @@ def ask_endpoint(
         include_sources=body.include_sources,
         response_id=response_id,
     )
+
+
+@app.post("/suggest-follow-ups", response_model=FollowUpResponse)
+def suggest_follow_ups_endpoint(
+    body: FollowUpRequest,
+    _: None = Depends(check_rate_limit),
+    current_user_email: str = Depends(get_current_user_email),
+) -> FollowUpResponse:
+    """Return a short list of natural next questions for Pluto's chat chips."""
+    engine = get_engine()
+    history = [{"role": m.role, "content": m.content} for m in (body.history or [])]
+    if body.answer:
+        history = history + [{"role": "assistant", "content": body.answer}]
+    prepared = prepare_ask(
+        engine,
+        body.question,
+        history=history or None,
+        include_sources=True,
+        rerank=True,
+        multi_hop=True,
+        user_id=current_user_email,
+        document_id=body.document_id,
+        document_name=body.filename,
+    )
+    if prepared.refused or prepared.clarification_required:
+        return FollowUpResponse(questions=[])
+
+    client = prepared.client or _get_groq(engine)
+    prompt = (
+        "Generate concise follow-up questions a student might ask next. "
+        f"Return exactly {body.limit} questions, one per line, with no numbering "
+        "or extra commentary. Questions must be answerable from the reference "
+        "documents below.\n\n"
+        f"Reference documents:\n{prepared.retrieved_text}\n\n"
+        f"Latest question: {body.question}\n"
+    )
+    try:
+        response = _call_groq_safe(
+            client,
+            model=GROQ_MODEL,
+            messages=[
+                {"role": "system", "content": "You create useful study follow-up questions."},
+                {"role": "user", "content": prompt},
+            ],
+            temperature=0.5,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    text = response.choices[0].message.content or ""
+    questions = []
+    for line in text.splitlines():
+        question = re.sub(r"^\s*(?:\d+[.)]\s*|[-*]\s*)", "", line).strip()
+        if len(question) >= 8 and question not in questions:
+            questions.append(question)
+        if len(questions) == body.limit:
+            break
+    if not questions:
+        raise HTTPException(
+            status_code=502,
+            detail="The AI service did not return valid follow-up questions.",
+        )
+    return FollowUpResponse(questions=questions)
+
+
+@app.post("/documents/compare", response_model=AskResponse)
+def compare_documents_endpoint(
+    body: CompareDocumentsRequest,
+    request: Request,
+    _: None = Depends(check_rate_limit),
+    current_user_email: str = Depends(get_current_user_email),
+) -> AskResponse:
+    """Compare two or more documents and ground the response in all sources."""
+    engine = get_engine()
+    parts = []
+    sources: dict[str, SourceInfo] = {}
+    retrieved_texts = []
+    for document_index, document_id in enumerate(body.document_ids, start=1):
+        prepared = prepare_ask(
+            engine,
+            body.question,
+            include_sources=True,
+            rerank=True,
+            multi_hop=True,
+            user_id=current_user_email,
+            document_id=document_id,
+        )
+        if prepared.refused or prepared.clarification_required:
+            raise HTTPException(
+                status_code=404,
+                detail="Content was not found for every requested document.",
+            )
+        parts.append(f"Document {document_index}:\n{prepared.retrieved_text}")
+        retrieved_texts.append(prepared.retrieved_text)
+        for source in _build_sources(prepared.accumulated):
+            sources[source.id] = source
+    client = _get_groq(engine)
+    comparison_references = "\n\n".join(parts)
+    retrieved_text = "\n\n".join(retrieved_texts)
+    comparison_question = (
+        f"{body.question}\n\nCompare the documents explicitly. "
+        "Name similarities and differences, call out conflicts, and cite document names "
+        "or page numbers when available. Use only the supplied references."
+    )
+    try:
+        response = _call_groq_safe(
+            client,
+            model=GROQ_MODEL,
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT_STRICT},
+                {
+                    "role": "user",
+                    "content": f"Reference documents:\n\n{comparison_references}\n\n"
+                    f"Question: {comparison_question}",
+                },
+            ],
+            temperature=0.2,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    answer = response.choices[0].message.content or ""
+    try:
+        grounded = check_grounding(client, retrieved_text, answer)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    response_id = uuid4().hex
+    _snapshot_response(
+        response_id=response_id,
+        user=_user_label(request, current_user_email),
+        question=body.question,
+        answer=answer,
+        source_ids=list(sources),
+    )
+    return AskResponse(
+        response_id=response_id,
+        answer=answer,
+        top_k=engine.default_top_k,
+        sources=[
+            SourceItem(
+                id=source.id,
+                distance=source.distance,
+                preview=source.preview,
+                source=source.source,
+                document=source.document,
+                page=source.page,
+            )
+            for source in sources.values()
+        ],
+        source_ids=list(sources),
+        grounded=grounded,
+    )
+
+
 @app.post("/ask/stream")
 def ask_stream_endpoint(
     body: AskRequest,
