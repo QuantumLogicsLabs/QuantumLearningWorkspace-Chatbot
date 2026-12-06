@@ -124,6 +124,7 @@ def _cache_key(body: AskRequest, user_email: str) -> str:
         body.include_sources,
         document_id=body.document_id,
         document_name=body.filename,
+        cross_document=body.cross_document,
     )
 
     
@@ -341,8 +342,8 @@ def _stream_ask(
             rerank=body.rerank,
             multi_hop=body.multi_hop,
             user_id=user_email,
-            document_id=body.document_id,
-            document_name=body.filename,
+            document_id=None if body.cross_document else body.document_id,
+            document_name=None if body.cross_document else body.filename,
         )
         timing.end_retrieval()
     except (ValueError, RuntimeError) as exc:
