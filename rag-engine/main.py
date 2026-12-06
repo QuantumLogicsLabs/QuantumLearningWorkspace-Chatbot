@@ -48,8 +48,11 @@ from rag_service import (
 from schemas import (
     AskRequest,
     AskResponse,
+    CompareDocumentsRequest,
     FeedbackRequest,
     FeedbackResponse,
+    FollowUpRequest,
+    FollowUpResponse,
     HealthResponse,
     SourceItem,
     SummarizeRequest,
