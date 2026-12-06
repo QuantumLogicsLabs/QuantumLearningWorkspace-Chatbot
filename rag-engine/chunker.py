@@ -1,5 +1,6 @@
 """Split long documents into ~200-300 word chunks for embedding."""
 
+import re
 from pathlib import Path
 
 
@@ -24,7 +25,10 @@ def load_text(path: str | Path) -> str:
 
         doc = pymupdf.open(path)
         try:
-            text = "\n\n".join(page.get_text() for page in doc)
+            text = "\n\n".join(
+                f"[PAGE {page_number}]\n{page.get_text()}"
+                for page_number, page in enumerate(doc, start=1)
+            )
         finally:
             doc.close()
 
@@ -106,6 +110,8 @@ def chunk_text(
     chunks = []
     for index, chunk_body in enumerate(merged):
         slug = id_prefix.replace("_chunk", "") if id_prefix.endswith("_chunk") else id_prefix
+        marker = re.search(r"\[PAGE\s+(\d+)\]", chunk_body)
+        page = int(marker.group(1)) if marker else None
         chunks.append(
             {
                 "id": f"{id_prefix}_{index}",
@@ -115,6 +121,7 @@ def chunk_text(
                     "chunk_index": index,
                     "word_count": _word_count(chunk_body),
                     "source_slug": slug,
+                    "page": page,
                 },
             }
         )

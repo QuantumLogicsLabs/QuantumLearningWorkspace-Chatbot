@@ -97,6 +97,7 @@ class AnswerCache:
         include_sources: bool | None = True,
         document_id: str | None = None,
         document_name: str | None = None,
+        cross_document: bool = False,
     ) -> str:
         payload = {
             "user_id": (user_id or "").strip(),
@@ -113,6 +114,8 @@ class AnswerCache:
             payload["document_id"] = document_id
         elif document_name:
             payload["document_name"] = document_name
+        if cross_document:
+            payload["cross_document"] = True
         normalized = json.dumps(payload, sort_keys=True, ensure_ascii=False)
         return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 

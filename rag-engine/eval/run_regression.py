@@ -1,5 +1,5 @@
 """
-Targeted regression run: 18 cases (15 original Phase 7 + 3 multi-hop).
+Targeted regression run: full evaluation suite.
 Calls ask() directly with delays to avoid Groq rate limits.
 Reports per-case pass/fail + needed_clarification check.
 """
@@ -14,7 +14,7 @@ if str(RAG_ENGINE_DIR) not in sys.path:
 
 from rag_service import REFUSAL_MESSAGE, ask, create_engine
 
-CASES_PATH = RAG_ENGINE_DIR / "eval" / "cases_regression.json"
+CASES_PATH = RAG_ENGINE_DIR / "eval" / "cases.json"
 DELAY = 3  # seconds between calls
 
 

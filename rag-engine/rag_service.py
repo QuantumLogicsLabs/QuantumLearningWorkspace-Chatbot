@@ -336,6 +336,43 @@ def summarize_conversation(client: Groq, history: list[dict]) -> str:
     return (response.choices[0].message.content or "").strip()
 
 
+_URDU_SCRIPT_RE = re.compile(r"[\u0600-\u06FF]")
+_ROMAN_URDU_WORDS = {
+    "aap", "kia", "kya", "kyu", "kyun", "nahi", "nahin", "kaisa", "kaise",
+    "kahan", "kis", "kisliye", "kyunke", "mujhe", "mera", "meri", "hain",
+    "hai", "hain?", "bata", "batao", "samjha", "samjhao", "lekin", "kyunki",
+}
+
+
+def _is_urdu_question(question: str) -> bool:
+    text = (question or "").strip()
+    if _URDU_SCRIPT_RE.search(text):
+        return True
+    words = {word.strip("?.!,").lower() for word in re.findall(r"[A-Za-z]+", text)}
+    return len(words & _ROMAN_URDU_WORDS) >= 2
+
+
+def translate_search_query(client: Groq | None, question: str) -> str:
+    """Translate Urdu/Roman Urdu questions into English for English-document retrieval."""
+    if client is None or not _is_urdu_question(question):
+        return question
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "Translate the user's study question into a precise English search query. "
+                "Preserve the topic and requested task. Output only the English query."
+            ),
+        },
+        {"role": "user", "content": question},
+    ]
+    response = _call_groq_safe(
+        client, model=GROQ_MODEL, messages=messages, temperature=0.0
+    )
+    translated = (response.choices[0].message.content or "").strip()
+    return translated or question
+
+
 def rewrite_question(client: Groq | None, history: list[dict], question: str) -> str:
     """Turn a follow-up into a standalone search query using conversation history."""
     if not _history_nonempty(history):
@@ -645,6 +682,12 @@ def build_messages(
 ) -> list[dict]:
     """System + prior turns + latest user message with untrusted document blocks."""
     system = SYSTEM_PROMPT_STRICT if strict else SYSTEM_PROMPT_BASE
+    if _is_urdu_question(question):
+        system += (
+            "\n7. LANGUAGE: The user asked in Urdu or Roman Urdu. Answer clearly "
+            "in the same style and language: use Urdu script for Urdu and Roman "
+            "Urdu spelling for Roman Urdu."
+        )
     messages: list[dict] = [{"role": "system", "content": system}]
     messages.extend(recent_history(history))
     messages.append(
@@ -1088,12 +1131,17 @@ def prepare_ask(
         max_rounds = 1
 
     client: Groq | None = None
-    if _history_nonempty(hist):
+    if _is_urdu_question(cleaned) and not _history_nonempty(hist):
+        client = _get_groq(engine)
+        rewritten = rewrite_question(client, [], cleaned)
+        rewritten = translate_search_query(client, rewritten)
+    elif _history_nonempty(hist):
         client = _get_groq(engine)
         # Condense once so both rewrite and answer generation see the same
         # compacted context (older turns summarized, recent turns verbatim).
         hist = recent_history(hist, client=client)
         rewritten = rewrite_question(client, hist, cleaned)
+        rewritten = translate_search_query(client, rewritten)
     else:
         rewritten = cleaned
 
