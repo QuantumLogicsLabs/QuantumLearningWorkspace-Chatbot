@@ -1131,12 +1131,17 @@ def prepare_ask(
         max_rounds = 1
 
     client: Groq | None = None
-    if _history_nonempty(hist):
+    if _is_urdu_question(cleaned) and not _history_nonempty(hist):
+        client = _get_groq(engine)
+        rewritten = rewrite_question(client, [], cleaned)
+        rewritten = translate_search_query(client, rewritten)
+    elif _history_nonempty(hist):
         client = _get_groq(engine)
         # Condense once so both rewrite and answer generation see the same
         # compacted context (older turns summarized, recent turns verbatim).
         hist = recent_history(hist, client=client)
         rewritten = rewrite_question(client, hist, cleaned)
+        rewritten = translate_search_query(client, rewritten)
     else:
         rewritten = cleaned
 
