@@ -157,3 +157,25 @@ class HealthResponse(BaseModel):
     cache_backend: str = "memory"
     rate_limit_backend: str = "memory"
     groq_configured: bool = False
+
+
+class FollowUpRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=2000)
+    answer: str = Field(default="", max_length=10000)
+    history: list[HistoryMessage] | None = None
+    document_id: str | None = Field(default=None, max_length=128)
+    filename: str | None = Field(default=None, max_length=512)
+    limit: int = Field(default=4, ge=1, le=8)
+
+
+class FollowUpResponse(BaseModel):
+    questions: list[str]
+
+
+class CompareDocumentsRequest(BaseModel):
+    document_ids: list[str] = Field(..., min_length=2, max_length=8)
+    question: str = Field(
+        default="Compare these documents and explain their main similarities and differences.",
+        min_length=1,
+        max_length=2000,
+    )
