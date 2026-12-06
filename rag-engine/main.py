@@ -12,6 +12,7 @@ from cache import answer_cache
 
 import json
 import os
+import re
 from contextlib import asynccontextmanager
 from typing import Any, Iterator
 from uuid import uuid4
@@ -27,8 +28,13 @@ from rate_limiter import check_rate_limit, rate_limiter
 from rag_service import (
     RagEngine,
     SourceInfo,
+    GROQ_MODEL,
+    SYSTEM_PROMPT_STRICT,
+    _call_groq_safe,
+    _build_sources,
     _clarification_result,
     _get_groq,
+    check_grounding,
     ask,
     create_collection,
     create_engine,
@@ -630,8 +636,8 @@ def ask_endpoint(
             rerank=body.rerank,
             multi_hop=body.multi_hop,
             user_id=current_user_email,
-            document_id=body.document_id,
-            document_name=body.filename,
+            document_id=None if body.cross_document else body.document_id,
+            document_name=None if body.cross_document else body.filename,
         )
         timing.end_retrieval()
 
