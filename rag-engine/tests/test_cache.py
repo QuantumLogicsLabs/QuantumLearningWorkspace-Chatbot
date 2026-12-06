@@ -24,6 +24,30 @@ def test_cache_key_differs_with_include_sources():
     assert k1 != k2
 
 
+def test_cache_key_differs_with_cross_document_mode():
+    scoped = AnswerCache.make_key(
+        user_id="alice",
+        question="Q?",
+        history=None,
+        top_k=4,
+        rerank=True,
+        multi_hop=True,
+        document_id="doc-1",
+    )
+    across_documents = AnswerCache.make_key(
+        user_id="alice",
+        question="Q?",
+        history=None,
+        top_k=4,
+        rerank=True,
+        multi_hop=True,
+        document_id="doc-1",
+        cross_document=True,
+    )
+
+    assert scoped != across_documents
+
+
 def test_cache_key_differs_with_history():
     k1 = AnswerCache.make_key(
         user_id="alice", question="Q?", history=None, top_k=4,
