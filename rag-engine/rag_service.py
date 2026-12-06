@@ -682,6 +682,12 @@ def build_messages(
 ) -> list[dict]:
     """System + prior turns + latest user message with untrusted document blocks."""
     system = SYSTEM_PROMPT_STRICT if strict else SYSTEM_PROMPT_BASE
+    if _is_urdu_question(question):
+        system += (
+            "\n7. LANGUAGE: The user asked in Urdu or Roman Urdu. Answer clearly "
+            "in the same style and language: use Urdu script for Urdu and Roman "
+            "Urdu spelling for Roman Urdu."
+        )
     messages: list[dict] = [{"role": "system", "content": system}]
     messages.extend(recent_history(history))
     messages.append(
